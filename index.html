@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="mn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Суниалт тоологч</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: system-ui, sans-serif; background: #0e1015; color: #fff; }
+  [hidden] { display: none !important; }
+  #menu { max-width: 480px; margin: 0 auto; padding: 24px 16px; }
+  h1 { text-align: center; margin-bottom: 8px; }
+  .hint { text-align: center; color: #9aa; margin-bottom: 20px; font-size: 14px; }
+  .level { display: block; width: 100%; text-align: left; color: #fff; background: #1a1e27;
+           border: 2px solid var(--c); border-radius: 14px; padding: 14px 16px; margin-bottom: 12px; font: inherit; }
+  .level b { display: block; color: var(--c); font-size: 22px; }
+  .level span { display: block; font-size: 14px; color: #ccd; margin-top: 4px; }
+  .level em { display: block; font-style: normal; font-weight: 700; margin-top: 8px; }
+  #tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+  .tab { flex: 1; border: 0; border-radius: 12px; padding: 12px; font: 700 15px system-ui; background: #1a1e27; color: #fff; }
+  .tab.on { background: #fff; color: #000; }
+  #workout { position: fixed; inset: 0; background: #000; }
+  video, canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; transform: scaleX(-1); }
+  #top { position: absolute; top: 0; left: 0; right: 0; display: flex; justify-content: space-between;
+         padding: calc(12px + env(safe-area-inset-top)) 16px 12px; background: rgba(0,0,0,.6); font-weight: 700; }
+  #count { position: absolute; top: 70px; left: 0; right: 0; text-align: center; font-size: 96px; font-weight: 800;
+           text-shadow: 0 2px 12px #000; }
+  #msg { position: absolute; left: 12px; right: 12px; bottom: calc(80px + env(safe-area-inset-bottom));
+         text-align: center; background: rgba(0,0,0,.7); border-radius: 12px; padding: 12px; font-size: 18px; }
+  .btn { border: 0; border-radius: 12px; padding: 14px 28px; font: 700 16px system-ui; background: #fff; color: #000; }
+  #stop { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(16px + env(safe-area-inset-bottom)); }
+  #result { position: absolute; inset: 0; background: rgba(0,0,0,.9); display: flex; flex-direction: column;
+            align-items: center; justify-content: center; gap: 16px; text-align: center; padding: 24px; }
+</style>
+</head>
+<body>
+
+<main id="menu">
+  <h1>💪 Суниалт тоологч</h1>
+  <p class="hint">Утсаа шалан дээр тогтоож, толгой, мөр, хоёр гар тань <b>урдаас</b> харагдахаар байрлуул.</p>
+  <div id="tabs">
+    <button id="timed" class="tab on">⏱ Хугацаатай</button>
+    <button id="untimed" class="tab">∞ Хугацаагүй</button>
+  </div>
+  <div id="levels"></div>
+</main>
+
+<section id="workout" hidden>
+  <video id="video" playsinline muted></video>
+  <canvas id="canvas"></canvas>
+  <div id="top"><span id="name"></span><span id="goal"></span><span id="time"></span></div>
+  <div id="count">0</div>
+  <div id="msg"></div>
+  <button id="stop" class="btn">Зогсоох</button>
+  <div id="result" hidden>
+    <h2 id="resTitle"></h2>
+    <p id="resText"></p>
+    <button id="again" class="btn">Дахин оролдох</button>
+    <button id="back" class="btn">Түвшин сонгох</button>
+  </div>
+</section>
+
+<script type="module">
+// down: доод цэгт мөрний өндөр (дээд байрлалын хэдэн хувь), up: дээд цэг
+// tilt: хоёр мөрний өндрийн зөвшөөрөх зөрүү, descend/hold: секунд
+const LEVELS = [
+  { name: "NOOB", color: "#4ade80", down: 0.75, up: 0.85, tilt: 9, descend: 0, hold: 0,
+    target: 5, limit: 60, rules: "Хагас гүн болно. Өвдөглөж суниаж болно." },
+  { name: "BEGINNER", color: "#a3e635", down: 0.72, up: 0.86, tilt: 9, descend: 0, hold: 0,
+    target: 8, limit: 60, rules: "Бага зэрэг илүү гүн бууна." },
+  { name: "ROOKIE", color: "#2dd4bf", down: 0.69, up: 0.87, tilt: 0.3, descend: 0, hold: 0,
+    target: 10, limit: 60, rules: "Мөрөө хэт хазайлгахгүй." },
+  { name: "MEDIUM", color: "#60a5fa", down: 0.65, up: 0.88, tilt: 0.25, descend: 0, hold: 0,
+    target: 15, limit: 90, rules: "Сайн гүн бууж, мөрөө тэгш барих." },
+  { name: "STRONG", color: "#818cf8", down: 0.62, up: 0.89, tilt: 0.22, descend: 0.2, hold: 0,
+    target: 20, limit: 90, rules: "Илүү гүн, яаралгүй буух." },
+  { name: "PRO", color: "#c084fc", down: 0.57, up: 0.91, tilt: 0.18, descend: 0.3, hold: 0,
+    target: 25, limit: 100, rules: "Бүтэн гүн, гараа тэнийлгэх, унаж буухгүй." },
+  { name: "EXPERT", color: "#e879f9", down: 0.54, up: 0.92, tilt: 0.17, descend: 0.4, hold: 0,
+    target: 30, limit: 120, rules: "Гүн бууж, хурдаа хянах." },
+  { name: "MASTER", color: "#fb7185", down: 0.51, up: 0.93, tilt: 0.15, descend: 0.45, hold: 0.1,
+    target: 35, limit: 120, rules: "Доор нь агшин зуур барих." },
+  { name: "CHAMPION", color: "#fb923c", down: 0.48, up: 0.93, tilt: 0.14, descend: 0.5, hold: 0.2,
+    target: 40, limit: 150, rules: "Маш гүн, тэгш, доор барих." },
+  { name: "LEGEND", color: "#fbbf24", down: 0.45, up: 0.94, tilt: 0.12, descend: 0.6, hold: 0.3,
+    target: 50, limit: 180, rules: "Маш цэвэр: цээж шаланд тултал, удаан буух, доор түр барих, мөр яг тэгш." }
+];
+
+const $ = id => document.getElementById(id);
+const video = $("video"), canvas = $("canvas"), ctx = canvas.getContext("2d");
+let level, landmarker, stream, raf, wake;
+let count, rep, base, ready, startTime, smooth, lastVideoTime, session = 0;
+
+function showLevels(timed) {
+  $("timed").classList.toggle("on", timed);
+  $("untimed").classList.toggle("on", !timed);
+  $("levels").replaceChildren();
+  LEVELS.forEach((base, i) => {
+    const l = { ...base, limit: timed ? base.limit : 0 };
+    const b = document.createElement("button");
+    b.className = "level";
+    b.style.setProperty("--c", l.color);
+    b.innerHTML = `<b>${i + 1}. ${l.name}</b><span>${l.rules}</span><em>🎯 Challenge: ${goalText(l)}</em>`;
+    b.onclick = () => start(l);
+    $("levels").appendChild(b);
+  });
+}
+
+function goalText(l) {
+  return l.limit ? `${l.limit} секундэд ${l.target} суниалт` : `${l.target} суниалт (хугацаагүй)`;
+}
+
+$("timed").onclick = () => showLevels(true);
+$("untimed").onclick = () => showLevels(false);
+showLevels(true);
+
+async function loadModel() {
+  if (landmarker) return;
+  const base = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+  const { FilesetResolver, PoseLandmarker } = await import(base + "/vision_bundle.mjs");
+  const files = await FilesetResolver.forVisionTasks(base + "/wasm");
+  landmarker = await PoseLandmarker.createFromOptions(files, {
+    baseOptions: {
+      modelAssetPath: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task"
+    },
+    runningMode: "VIDEO",
+    numPoses: 1
+  });
+}
+
+async function start(l) {
+  stop();
+  const id = session;
+  level = l;
+  count = 0; rep = null; base = null; ready = 0; startTime = 0; smooth = null; lastVideoTime = -1;
+  $("menu").hidden = true; $("workout").hidden = false; $("result").hidden = true;
+  $("name").textContent = l.name; $("name").style.color = l.color;
+  $("count").textContent = "0";
+  $("goal").textContent = `0 / ${l.target}`;
+  $("time").textContent = l.limit ? `${l.limit}с` : "∞";
+  say("Камер болон загвар ачаалж байна...");
+  try {
+    const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false });
+    if (id !== session) return s.getTracks().forEach(t => t.stop());
+    stream = s;
+    video.srcObject = s;
+    await video.play();
+    await loadModel();
+    if (id !== session) return;
+    try { wake = await navigator.wakeLock?.request("screen"); } catch {}
+    say("Суниалтын дээд байрлалд ороорой");
+    loop();
+  } catch (e) {
+    if (id !== session) return;
+    say(e.name === "NotAllowedError"
+      ? "Камерын зөвшөөрөл өгөөд дахин оролдоно уу."
+      : "Алдаа гарлаа: " + e.message);
+  }
+}
+
+function stop() {
+  session++;
+  cancelAnimationFrame(raf);
+  stream?.getTracks().forEach(t => t.stop());
+  stream = null;
+  wake?.release().catch(() => {});
+  wake = null;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+}
+
+function say(text) { $("msg").textContent = text; }
+
+function loop() {
+  const now = performance.now();
+  if (video.currentTime !== lastVideoTime && video.videoWidth) {
+    lastVideoTime = video.currentTime;
+    if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
+      canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+    }
+    const pose = landmarker.detectForVideo(video, now).landmarks[0];
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    analyze(pose, now / 1000);
+  }
+  if (startTime && level.limit) {
+    const left = level.limit - (now / 1000 - startTime);
+    $("time").textContent = `${Math.max(0, Math.ceil(left))}с`;
+    if (left <= 0) return finish(false);
+  }
+  if (count >= level.target) return finish(true);
+  raf = requestAnimationFrame(loop);
+}
+
+function angle(a, b, c) {
+  const r = Math.atan2(c.y - b.y, c.x - b.x) - Math.atan2(a.y - b.y, a.x - b.x);
+  const d = Math.abs(r * 180 / Math.PI);
+  return d > 180 ? 360 - d : d;
+}
+
+function lost(text) { rep = null; base = null; ready = 0; smooth = null; say(text); }
+
+function analyze(pose, t) {
+  if (!pose) return lost("Хүн харагдахгүй байна");
+
+  // мөр, тохой, бугуй (зүүн, баруун)
+  const ids = [11, 12, 13, 14, 15, 16];
+  if (ids.some(i => (pose[i].visibility ?? 0) < 0.5)) return lost("Мөр, хоёр гараа камерт бүтэн харуул");
+
+  const px = i => ({ x: pose[i].x * canvas.width, y: pose[i].y * canvas.height });
+  const [ls, rs, le, re, lw, rw] = ids.map(px);
+
+  ctx.strokeStyle = level.color; ctx.lineWidth = 5; ctx.beginPath();
+  [lw, le, ls, rs, re, rw].forEach((q, i) => i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y));
+  ctx.stroke();
+
+  const width = Math.hypot(ls.x - rs.x, ls.y - rs.y);
+  const shY = (ls.y + rs.y) / 2, wrY = (lw.y + rw.y) / 2;
+
+  // Зогсож байвал ташаа мөрнөөс хол доор харагдана
+  const standing = [23, 24].every(i => (pose[i].visibility ?? 0) > 0.6 && (px(i).y - shY) / width > 0.9);
+  if (standing || wrY <= shY) return lost("Суниалтын байрлалд ороорой");
+
+  const raw = {
+    height: (wrY - shY) / width,
+    elbow: Math.min(angle(ls, le, lw), angle(rs, re, rw)),
+    tilt: Math.abs(ls.y - rs.y) / width,
+    hands: (lw.x + rw.x) / 2 / width,
+    floor: wrY / width
+  };
+  if (smooth) for (const k of ["height", "elbow", "tilt"]) raw[k] = (raw[k] + smooth[k]) / 2;
+  smooth = raw;
+  step(smooth, t);
+}
+
+function step({ height, elbow, tilt, hands, floor }, t) {
+  // Дээд байрлалыг 0.5 секунд хөдөлгөөнгүй барихад тохируулна
+  if (!base) {
+    if (elbow < 150 || height < 0.7) { ready = 0; return say("Гараа бүрэн тэнийлгэ"); }
+    ready ||= t;
+    if (t - ready < 0.5) return say("Хөдөлгөөнгүй барь...");
+    base = { height, hands, floor };
+    if (!startTime) startTime = t;
+    return say("Эхэл! 🔥");
+  }
+
+  // Гар шалан дээрээс хөдөлбөл суниалт биш
+  if (Math.abs(hands - base.hands) > 0.6 || Math.abs(floor - base.floor) > 0.8)
+    return lost("Гараа нэг байрандаа тулж барь");
+
+  const depth = height / base.height;
+  if (!rep) {
+    if (depth < level.up - 0.05) rep = { start: t, last: t, min: depth, reached: 0, held: 0, frames: 0, bad: 0 };
+    else return;
+  }
+
+  const dt = t - rep.last;
+  rep.last = t;
+  rep.min = Math.min(rep.min, depth);
+  rep.frames++;
+  if (tilt > level.tilt) rep.bad++;
+  if (depth <= level.down) {
+    if (!rep.reached) rep.reached = t;
+    else rep.held += dt;
+  }
+
+  if (depth < level.up) return;
+
+  // Дээш бүрэн гарсан: давталтыг шүүнэ
+  const r = rep;
+  rep = null;
+  if (r.min > level.up - 0.1) return; // жижиг хөдөлгөөн
+  let error = "";
+  if (!r.reached) error = "Доошоо илүү гүн бууна уу";
+  else if (r.bad / r.frames > 0.2) error = "Мөрөө тэгш барь";
+  else if (r.reached - r.start < level.descend) error = "Удаан бууна уу";
+  else if (r.held < level.hold) error = "Доор нь түр барь";
+
+  if (error) return say("❌ " + error);
+  count++;
+  $("count").textContent = count;
+  $("goal").textContent = `${count} / ${level.target}`;
+  say("✅ Сайн байна!");
+}
+
+function finish(won) {
+  const seconds = Math.round(performance.now() / 1000 - startTime);
+  stop();
+  $("resTitle").textContent = won ? "🏆 Challenge биеллээ!" : "⏱ Хугацаа дууслаа";
+  $("resText").textContent = won
+    ? `${level.name}: ${count} суниалт, ${seconds} секунд`
+    : `${level.name}: ${count} / ${level.target} суниалт`;
+  $("result").hidden = false;
+}
+
+function menu() { stop(); $("workout").hidden = true; $("menu").hidden = false; }
+
+$("stop").onclick = menu;
+$("back").onclick = menu;
+$("again").onclick = () => start(level);
+</script>
+</body>
+</html>
